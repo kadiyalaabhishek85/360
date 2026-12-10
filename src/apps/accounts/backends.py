@@ -23,6 +23,33 @@ class CachedModelBackend(ModelBackend):
     and caches the authenticated User in Redis outside of test runs.
     """
 
+    _USER_SELECT_RELATED = (
+        "role",
+        "organization",
+        "department",
+        "department__organization",
+        "cost_center",
+        "cost_center__department",
+        "cost_center__department__organization",
+        "vendor",
+    )
+
+    def authenticate(self, request, username=None, password=None, **kwargs):
+        if username is None:
+            username = kwargs.get(UserModel.USERNAME_FIELD)
+        if username is None or password is None:
+            return None
+        try:
+            user = UserModel._default_manager.select_related(*self._USER_SELECT_RELATED).get(
+                **{UserModel.USERNAME_FIELD: username}
+            )
+        except UserModel.DoesNotExist:
+            UserModel().set_password(password)
+            return None
+        if user.check_password(password) and self.user_can_authenticate(user):
+            return user
+        return None
+
     def get_user(self, user_id):
         use_cache = not is_test_runtime()
         cache_key = get_auth_user_cache_key(user_id)
@@ -32,18 +59,8 @@ class CachedModelBackend(ModelBackend):
                 return cached_user if self.user_can_authenticate(cached_user) else None
 
         try:
-            user = (
-                UserModel._default_manager.select_related(
-                    "role",
-                    "organization",
-                    "department",
-                    "department__organization",
-                    "cost_center",
-                    "cost_center__department",
-                    "cost_center__department__organization",
-                    "vendor",
-                )
-                .get(pk=user_id)
+            user = UserModel._default_manager.select_related(*self._USER_SELECT_RELATED).get(
+                pk=user_id
             )
         except UserModel.DoesNotExist:
             return None

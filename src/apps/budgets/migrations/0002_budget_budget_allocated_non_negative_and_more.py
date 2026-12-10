@@ -47,6 +47,7 @@ def _reconcile_budget_buckets(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    atomic = False
 
     dependencies = [
         ("budgets", "0001_initial"),

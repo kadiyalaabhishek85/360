@@ -37,6 +37,7 @@ def _guard_invalid_prline_values(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    atomic = False
 
     dependencies = [
         ("requisitions", "0003_prattachment_add_uploaded_by_file_size"),

@@ -43,6 +43,7 @@ def _flag_invalid_contract_dates(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    atomic = False
 
     dependencies = [
         ("contracts", "0003_alter_contractalert_alert_type"),

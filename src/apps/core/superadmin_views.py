@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Prefetch, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -2733,12 +2733,19 @@ def policy_list_view(request):
             Q(organization=scoped_org) | Q(department__organization=scoped_org)
         )
 
-    # Compute KPI metrics across the scoped set before search/filter
-    total_policies = base_qs.count()
-    active_policies = base_qs.filter(is_active=True, status=ApprovalPolicy.STATUS_ACTIVE).count()
-    draft_policies = base_qs.filter(status=ApprovalPolicy.STATUS_DRAFT).count()
-    exception_policies = base_qs.filter(has_exception_routing=True).count()
-    archived_policies = base_qs.filter(status=ApprovalPolicy.STATUS_ARCHIVED).count()
+    # Compute KPI metrics across the scoped set in a single aggregate query
+    policy_counts = base_qs.aggregate(
+        total_policies=Count("id"),
+        active_policies=Count("id", filter=Q(is_active=True, status=ApprovalPolicy.STATUS_ACTIVE)),
+        draft_policies=Count("id", filter=Q(status=ApprovalPolicy.STATUS_DRAFT)),
+        exception_policies=Count("id", filter=Q(has_exception_routing=True)),
+        archived_policies=Count("id", filter=Q(status=ApprovalPolicy.STATUS_ARCHIVED)),
+    )
+    total_policies = policy_counts["total_policies"]
+    active_policies = policy_counts["active_policies"]
+    draft_policies = policy_counts["draft_policies"]
+    exception_policies = policy_counts["exception_policies"]
+    archived_policies = policy_counts["archived_policies"]
 
     # Search & Filters
     q = request.GET.get("q", "").strip()
@@ -2799,7 +2806,7 @@ def policy_list_view(request):
 
 
 
-def _get_scoped_audit_logs(request):
+def _get_scoped_audit_logs(request, apply_limit: bool = True):
 
     logs = AuditLog.objects.select_related("actor").all().order_by("-timestamp")
 
@@ -2831,20 +2838,21 @@ def _get_scoped_audit_logs(request):
 
         )
 
-    # Pagination support for large exports — prevent timeout on big datasets
-    try:
-        limit = int(request.GET.get("limit", "10000"))
-    except (ValueError, TypeError):
-        limit = 10000
-    if limit > 50000:
-        limit = 50000
+    if apply_limit:
+        # Pagination support for large exports — prevent timeout on big datasets
+        try:
+            limit = int(request.GET.get("limit", "10000"))
+        except (ValueError, TypeError):
+            limit = 10000
+        if limit > 50000:
+            limit = 50000
 
-    try:
-        offset = int(request.GET.get("offset", "0"))
-    except (ValueError, TypeError):
-        offset = 0
+        try:
+            offset = int(request.GET.get("offset", "0"))
+        except (ValueError, TypeError):
+            offset = 0
 
-    logs = logs[offset:offset + limit]
+        logs = logs[offset:offset + limit]
 
     return logs
 
@@ -2868,7 +2876,7 @@ def audit_list_view(request):
 
         )
 
-    logs_list = _get_scoped_audit_logs(request)
+    logs_list = _get_scoped_audit_logs(request, apply_limit=False)
 
     paginator = Paginator(logs_list, 10)  # Show 10 logs per page
 

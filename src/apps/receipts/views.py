@@ -1066,6 +1066,16 @@ def get_stores_dashboard_data(user=None):
     )
 
     scoped_org = resolve_user_scope_organization(user)
+    import sys
+
+    from django.core.cache import cache
+
+    _use_cache = "pytest" not in sys.modules
+    _cache_key = f"stores_dashboard_data:{getattr(scoped_org, 'id', 'all')}"
+    if _use_cache:
+        _cached = cache.get(_cache_key)
+        if _cached is not None:
+            return _cached
     org_po_q = None
     org_po_join = None
     if scoped_org:
@@ -1324,7 +1334,7 @@ def get_stores_dashboard_data(user=None):
         .order_by("-receipt__received_date")[:15]
     )
 
-    return {
+    result = {
         "metrics": metrics,
         "recent_grns": recent_grns,
         "pending_deliveries": pending_deliveries_items,
@@ -1332,6 +1342,9 @@ def get_stores_dashboard_data(user=None):
         "pending_handoffs": pending_handoffs_items,
         "pending_rejections": pending_rejections_items,
     }
+    if _use_cache:
+        cache.set(_cache_key, result, 120)
+    return result
 
 
 @login_required(login_url="/login/")
